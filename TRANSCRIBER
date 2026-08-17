@@ -1,0 +1,53 @@
+import streamlit as st
+from groq import Groq
+import os
+from pydub import AudioSegment
+
+st.set_page_config(page_title="Bangla-English Transcriber", page_icon="🎙️")
+st.title("🎙️ Mixed Bangla & English Audio Transcriber")
+st.write("Upload audio up to 2 hours long. The tool will generate a clean TXT file.")
+
+# Secure API Key input
+api_key = st.text_input("Enter your Groq API Key (Free):", type="password")
+
+uploaded_file = st.file_uploader("Upload audio file", type=["mp3", "wav", "m4a"])
+
+if uploaded_file and api_key:
+    if st.button("Start Transcription"):
+        client = Groq(api_key=api_key)
+        
+        with open("temp_audio.mp3", "wb") as f:
+            f.write(uploaded_file.read())
+            
+        st.info("Splitting audio into chunks for processing...")
+        audio = AudioSegment.from_file("temp_audio.mp3")
+        chunk_length_ms = 10 * 60 * 1000  # 10 minute chunks
+        chunks = [audio[i:i + chunk_length_ms] for i in range(0, len(audio), chunk_length_ms)]
+        
+        full_text = ""
+        progress_bar = st.progress(0)
+        
+        for idx, chunk in enumerate(chunks):
+            chunk_filename = f"chunk_{idx}.mp3"
+            chunk.export(chunk_filename, format="mp3")
+            
+            with open(chunk_filename, "rb") as file_data:
+                # Transcribe chunk using Whisper Large-v3
+                transcription = client.audio.transcriptions.create(
+                    file=(chunk_filename, file_data.read()),
+                    model="whisper-large-v3",
+                    prompt="Ei conversation ta Bangla ebong English mixed bhabe bola hoyeche. Please transcribe accurately.",
+                    response_format="text"
+                )
+                full_text += f"\n\n--- [Part {idx+1}] ---\n" + transcription
+            
+            os.remove(chunk_filename)
+            progress_bar.progress((idx + 1) / len(chunks))
+            
+        st.success("Transcription complete!")
+        st.download_button(
+            label="📥 Download TXT File",
+            data=full_text,
+            file_name="transcription_result.txt",
+            mime="text/plain"
+        )
